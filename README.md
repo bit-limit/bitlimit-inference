@@ -46,10 +46,10 @@ pip install --no-build-isolation --no-deps git+https://github.com/bit-limit/bitl
 
 ```bash
 # Option A: Turnkey CLI (auto-selects pinned RAM vs NVMe PLE offload, enables Qwen4 reasoning & tool parsers)
-bitlimit-serve bit-limit/Qwen4-35B-A3B-BitLimit-3bpw --port 8000
+bitlimit-serve bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw --port 8000
 
 # Option B: Standard upstream `vllm serve` (plugin auto-registers via vllm.general_plugins)
-vllm serve bit-limit/Qwen4-35B-A3B-BitLimit-3bpw \
+vllm serve bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw \
   --dtype bfloat16 --trust-remote-code \
   --max-model-len 262144 \
   --engram-config '{"cpu_offload": true, "disk_offload": false}' \
@@ -59,19 +59,19 @@ vllm serve bit-limit/Qwen4-35B-A3B-BitLimit-3bpw \
 If you already have a local copy of `Qwen/Qwen4-35B-A3B` on NVMe, point `BITLIMIT_PLE_DIR` (or `--ple-dir`) to it to skip downloading the base PLE shards from Hugging Face:
 
 ```bash
-BITLIMIT_PLE_DIR=/path/to/Qwen4-35B-A3B bitlimit-serve bit-limit/Qwen4-35B-A3B-BitLimit-3bpw --port 8000
+BITLIMIT_PLE_DIR=/path/to/Qwen4-35B-A3B bitlimit-serve bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw --port 8000
 ```
 
 ---
 
-## Model Footprint & Hardware Guide (`Qwen4-35B-A3B-BitLimit-3bpw`)
+## Model Footprint & Hardware Guide (`Qwen4-35B-A3B-BitLimit-2.9bpw`)
 
 > **Why is the repository ~15.2 GiB instead of ~55 GiB?**  
 > Official `Qwen/Qwen4-35B-A3B` contains an unmodified **38.1 GiB** host-side PLE n-gram embedding table (`model-00001..00011-of-00033.safetensors`) that stays on CPU RAM / NVMe and never enters GPU VRAM. BitLimit does not duplicate those 38.1 GiB; the plugin mounts them automatically from `Qwen/Qwen4-35B-A3B`.
 
 | Component | Precision | Size | Placement |
 |---|---:|---:|---|
-| **Quantized MoE Routed Experts** (40L × 256E) | BitLimit (~2.999 bpw avg) | **10.80 GiB** | GPU VRAM |
+| **Quantized MoE Routed Experts** (40L × 256E) | BitLimit (~2.9 bpw avg) | **10.80 GiB** | GPU VRAM |
 | **Quantized Dense Projections** (249 layers) | BitLimit | **0.90 GiB** | GPU VRAM |
 | *Quantized Transformer Body Subtotal* | | ***11.70 GiB*** | *GPU VRAM* |
 | Embeddings + LM Head + Norms/Gates/HyperConn | BF16 | 2.65 GiB | GPU VRAM |
@@ -88,7 +88,7 @@ BITLIMIT_PLE_DIR=/path/to/Qwen4-35B-A3B bitlimit-serve bit-limit/Qwen4-35B-A3B-B
 
 ---
 
-## Benchmarks (`Qwen4-35B-A3B-BitLimit-3bpw`)
+## Benchmarks (`Qwen4-35B-A3B-BitLimit-2.9bpw`)
 
 <p align="center">
   <img src="assets/qwen4_35b_pareto_spacegrotesk.png" width="49%" alt="Quantization Frontier">
@@ -101,7 +101,7 @@ All benchmarks are evaluated end-to-end via `vllm serve` (`bfloat16` KV cache, `
 |---|---:|---:|---:|---:|---:|---:|
 | `Qwen/Qwen4-35B-A3B-FP8` | 8.42 bpw | 74.97% | 72.73% | 60.06% | 47.79% | 30.28% |
 | `nvidia/Qwen4-35B-A3B-NVFP4` | 5.10 bpw | 75.14% | — | 61.97% | 46.90% | — |
-| **`bit-limit/Qwen4-35B-A3B-BitLimit-3bpw`** | **2.999 bpw** | **74.22%** | **71.82%** | **59.51%** | **46.90%** | **34.89%** |
+| **`bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw`** | **2.9 bpw** | **74.22%** | **71.82%** | **59.51%** | **46.90%** | **34.89%** |
 
 ---
 
@@ -110,7 +110,7 @@ All benchmarks are evaluated end-to-end via `vllm serve` (`bfloat16` KV cache, `
 Run the included GPU verification and single-layer microbenchmark against a downloaded checkpoint:
 
 ```bash
-python tests/test_bitlimit.py --model-dir /path/to/Qwen4-35B-A3B-BitLimit-3bpw
+python tests/test_bitlimit.py --model-dir /path/to/Qwen4-35B-A3B-BitLimit-2.9bpw
 ```
 
 ---
