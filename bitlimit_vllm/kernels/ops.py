@@ -42,16 +42,34 @@ _DENSE_Z_AUX_F32: dict[int, torch.Tensor] = {}
 _DENSE_W_BF16: dict[int, torch.Tensor] = {}
 
 
+def _nvcc_major(nvcc_bin: Path) -> str | None:
+    try:
+        import re
+        import subprocess
+
+        out = subprocess.check_output([str(nvcc_bin), "--version"], text=True, stderr=subprocess.STDOUT, timeout=5)
+        m = re.search(r"release\s+(\d+)\.", out)
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+
 def _detect_cuda_home_and_includes() -> tuple[str | None, list[str]]:
     extra_inc: list[str] = []
+    cuda_ver = (torch.version.cuda or "").split(".")[0]
+
+    # 1. Respect user-set CUDA_HOME / CUDA_PATH if its major version matches PyTorch CUDA
+    fallback_env: tuple[str, list[str]] | None = None
     for env_key in ("CUDA_HOME", "CUDA_PATH"):
         ch = os.environ.get(env_key)
         if ch and Path(ch, "bin", "nvcc").is_file():
-            if (Path(ch) / "include").is_dir():
-                extra_inc.append(str(Path(ch) / "include"))
-            return ch, extra_inc
+            inc = [str(Path(ch) / "include")] if (Path(ch) / "include").is_dir() else []
+            if not cuda_ver or _nvcc_major(Path(ch, "bin", "nvcc")) == cuda_ver:
+                return ch, inc
+            if fallback_env is None:
+                fallback_env = (ch, inc)
 
-    cuda_ver = (torch.version.cuda or "").split(".")[0]
+    # 2. Prefer matching toolkit bundled inside the active Python environment (e.g. nvidia/cu13)
     for sp in sys.path:
         nv_root = Path(sp) / "nvidia"
         if not nv_root.is_dir():
@@ -70,6 +88,9 @@ def _detect_cuda_home_and_includes() -> tuple[str | None, list[str]]:
                     extra_inc.append(str(inc))
             return str(nvcc_dir), extra_inc
 
+    if fallback_env is not None:
+        return fallback_env
+
     nvcc_which = shutil.which("nvcc")
     if nvcc_which:
         ch_path = Path(nvcc_which).resolve().parent.parent
@@ -86,7 +107,7 @@ def _detect_cuda_home_and_includes() -> tuple[str | None, list[str]]:
 
 
 def ensure_cuda_tooling_on_path() -> tuple[str | None, list[str]]:
-    """Ensure active environment's ninja and CUDA toolkit (nvcc) are discoverable."""
+    """Ensure active environment's ninja and matching CUDA toolkit (nvcc) are discoverable."""
     cuda_home, extra_inc = _detect_cuda_home_and_includes()
     cur_path = os.environ.get("PATH", "")
     path_parts = [p for p in cur_path.split(os.pathsep) if p]
@@ -96,8 +117,11 @@ def ensure_cuda_tooling_on_path() -> tuple[str | None, list[str]]:
         str(Path.home() / ".local" / "bin"),
     ]
     if cuda_home is not None:
-        os.environ.setdefault("CUDA_HOME", cuda_home)
+        os.environ["CUDA_HOME"] = cuda_home
         candidates.insert(0, str(Path(cuda_home) / "bin"))
+        cpp_ext_mod = sys.modules.get("torch.utils.cpp_extension")
+        if cpp_ext_mod is not None:
+            setattr(cpp_ext_mod, "CUDA_HOME", cuda_home)
 
     changed = False
     for c in reversed(candidates):
@@ -125,7 +149,10 @@ def load_cuda_extension(verbose: bool = False) -> Any:
 
     cuda_home, extra_include_paths = ensure_cuda_tooling_on_path()
 
-    from torch.utils.cpp_extension import load
+    import torch.utils.cpp_extension as _cpp_ext
+    if cuda_home is not None:
+        _cpp_ext.CUDA_HOME = cuda_home
+    load = _cpp_ext.load
 
     csrc_dir = Path(__file__).resolve().parent / "csrc"
     cu_path = csrc_dir / "bitlimit_kernels.cu"

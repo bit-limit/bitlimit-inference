@@ -8,11 +8,13 @@ version = "0.1.0"
 description = "Minimal high-performance out-of-tree vLLM quantization plugin for BitLimit compressed models."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
+    "vllm>=0.36.0",
     "torch>=2.4",
     "safetensors>=0.4",
     "huggingface_hub>=0.23",
+    "ninja",
 ]
 
 [project.urls]

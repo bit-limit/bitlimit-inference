@@ -13,6 +13,32 @@ from pathlib import Path
 from bitlimit_vllm.kernels.ops import ensure_cuda_tooling_on_path
 
 
+def _min_visible_gpu_vram_gib() -> float:
+    """Query minimum VRAM (GiB) of visible GPUs via nvidia-smi without creating a CUDA context."""
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=index,memory.total", "--format=csv,noheader,nounits"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        by_idx: dict[str, float] = {}
+        for line in out.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) == 2:
+                by_idx[parts[0]] = float(parts[1]) / 1024.0
+        if not by_idx:
+            return 0.0
+        vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+        if vis:
+            vals = [by_idx[x.strip()] for x in vis.split(",") if x.strip() in by_idx]
+            if vals:
+                return min(vals)
+        return min(by_idx.values())
+    except Exception:
+        return 0.0
+
+
 def _available_ram_gib() -> float:
     try:
         with open("/proc/meminfo", "r", encoding="utf-8") as f:
@@ -121,7 +147,13 @@ def serve_main(argv: list[str] | None = None) -> None:
         default=None,
         help="Optional local directory containing Qwen/Qwen4-35B-A3B PLE shards (sets BITLIMIT_PLE_DIR).",
     )
-    ap.add_argument("--max-model-len", type=int, default=262144)
+    ap.add_argument(
+        "--dense-mode",
+        choices=("auto", "bf16", "compressed"),
+        default="auto",
+        help="Dense projection runtime mode: auto (bf16 on >=32 GiB/TP>1 for max speed, compressed on 24 GiB single GPU for max KV cache), bf16, or compressed.",
+    )
+    ap.add_argument("--max-model-len", type=int, default=None, help="Max sequence length (auto: 131072 on 24 GiB single GPU, 262144 on >=32 GiB or TP>1)")
     ap.add_argument("--max-num-seqs", type=int, default=32)
     ap.add_argument("--max-num-batched-tokens", type=int, default=8192)
     ap.add_argument("--gpu-memory-utilization", type=float, default=0.90)
@@ -137,6 +169,28 @@ def serve_main(argv: list[str] | None = None) -> None:
         env["BITLIMIT_PLE_DIR"] = args.ple_dir
     _ensure_nvidia_ld_library_path(env)
     _guard_flashinfer_sampler_nvcc(env)
+
+    gpu_gib = _min_visible_gpu_vram_gib()
+    is_tight_24g = (args.tp == 1) and (0.0 < gpu_gib < 32.0)
+
+    if args.dense_mode == "auto":
+        if "BITLIMIT_DENSE_MODE" not in env:
+            env["BITLIMIT_DENSE_MODE"] = "compressed" if is_tight_24g else "bf16"
+    else:
+        env["BITLIMIT_DENSE_MODE"] = args.dense_mode
+
+    max_model_len = args.max_model_len
+    if max_model_len is None:
+        if is_tight_24g:
+            max_model_len = 131072
+            print(
+                f"[bitlimit-serve] Detected {gpu_gib:.1f} GiB GPU (tp=1) -> auto-tuning "
+                f"--max-model-len={max_model_len}, dense_mode={env['BITLIMIT_DENSE_MODE']} "
+                "(pass --max-model-len 262144 --kv-cache-dtype fp8 for full 256K on 24 GiB)",
+                flush=True,
+            )
+        else:
+            max_model_len = 262144
 
     vllm_bin = shutil.which("vllm")
     if vllm_bin is None:
@@ -157,7 +211,7 @@ def serve_main(argv: list[str] | None = None) -> None:
         "--tensor-parallel-size",
         str(args.tp),
         "--max-model-len",
-        str(args.max_model_len),
+        str(max_model_len),
         "--max-num-seqs",
         str(args.max_num_seqs),
         "--max-num-batched-tokens",

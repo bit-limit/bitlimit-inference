@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from typing import Any
 
 import torch
@@ -215,6 +216,9 @@ class BitLimitDenseLinearMethod(LinearMethodBase):
 
         ext = load_cuda_extension() if dev.type == "cuda" else None
 
+        dense_mode = os.environ.get("BITLIMIT_DENSE_MODE", "bf16").strip().lower()
+        need_materialize = layer._bl_is_tp_sharded or (dense_mode != "compressed")
+
         sub_views: list[dict[str, torch.Tensor]] = []
         a_flat_off = 0
         max_m = 0
@@ -236,7 +240,7 @@ class BitLimitDenseLinearMethod(LinearMethodBase):
                 b_col = layer.bl_aux_b_col.data[s.aux_offset : s.aux_offset + s.aux_rank].contiguous()
                 n_el = M * s.aux_rank
                 a_orig = layer.bl_aux_a_flat.data[a_flat_off : a_flat_off + n_el].view(M, s.aux_rank).contiguous()
-                a_perm = a_orig.index_select(0, rp.long()).T.contiguous()
+                a_perm = torch.empty((0, 0), dtype=torch.bfloat16, device=dev) if need_materialize else a_orig.index_select(0, rp.long()).T.contiguous()
                 a_flat_off += n_el
             else:
                 b_col = torch.empty((0, K), dtype=torch.bfloat16, device=dev)
@@ -249,7 +253,7 @@ class BitLimitDenseLinearMethod(LinearMethodBase):
                 "b_col": b_col, "a_perm": a_perm, "a_orig": a_orig,
             })
 
-        if not layer._bl_is_tp_sharded:
+        if not need_materialize:
             layer._bl_sub_views = sub_views
             if dev.type == "cuda":
                 ensure_dense_workspaces(
@@ -269,12 +273,16 @@ class BitLimitDenseLinearMethod(LinearMethodBase):
                 v["s_l"], v["osc"] if v["osc"].numel() > 0 else None, v["rp"], w_rot, M, K,
             )
             w_full = _block_h512_inverse(w_rot, v["s_r"], v["cp"])
+            del w_rot
             if v["isc"].numel() > 0:
                 w_full.mul_(v["isc"].unsqueeze(0))
             if s.aux_rank > 0:
                 w_full.addmm_(v["a_orig"].float(), v["b_col"].float())
             w_bf16 = w_full.to(torch.bfloat16)
-            if layer._bl_in_part != K:
+            del w_full
+            if not layer._bl_is_tp_sharded:
+                w_slice = w_bf16.contiguous()
+            elif layer._bl_in_part != K:
                 k_part = layer._bl_in_part
                 w_slice = w_bf16[:, tp_rank * k_part : (tp_rank + 1) * k_part].contiguous()
             elif isinstance(s.shard_id, tuple):
@@ -298,9 +306,11 @@ class BitLimitDenseLinearMethod(LinearMethodBase):
             else:
                 m_part = M // tp_size
                 w_slice = w_bf16[tp_rank * m_part : (tp_rank + 1) * m_part, :].contiguous()
+            del w_bf16
             sharded_parts.append(w_slice)
 
-        w_tp = torch.cat(sharded_parts, dim=0).contiguous()
+        w_tp = sharded_parts[0] if len(sharded_parts) == 1 else torch.cat(sharded_parts, dim=0).contiguous()
+        del sharded_parts, sub_views
         layer._bl_tp_weight = nn.Parameter(w_tp, requires_grad=False)
         layer._bl_sub_views = []
         for pname in (
