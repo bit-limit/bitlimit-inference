@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitlimit-vllm"
+version = "0.1.0"
+description = "Minimal high-performance out-of-tree vLLM quantization plugin for BitLimit compressed models."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.4",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.23",
+]
+
+[project.urls]
+Homepage = "https://github.com/bit-limit/bitlimit-inference"
+Repository = "https://github.com/bit-limit/bitlimit-inference"
+Models = "https://huggingface.co/bit-limit"
+
+[project.entry-points."vllm.general_plugins"]
+bitlimit = "bitlimit_vllm:register"
+
+[project.scripts]
+bitlimit-serve = "bitlimit_vllm.cli:serve_main"
+
+[tool.setuptools.packages.find]
+include = ["bitlimit_vllm*"]
+
+[tool.setuptools.package-data]
+bitlimit_vllm = [
+    "kernels/csrc/*.cu",
+    "kernels/csrc/*.h",
+    "kernels/csrc/*.cpp",
+]
