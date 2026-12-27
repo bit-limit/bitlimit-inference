@@ -18,6 +18,10 @@
 
 `bitlimit-vllm` is a **zero-fork out-of-tree quantization plugin for vLLM** (`vllm.general_plugins`, `quant_method: "bitlimit"`). Install once and launch any [BitLimit](https://huggingface.co/bit-limit) Hugging Face model directly — **no vLLM forks, source patches, or manual builds required**.
 
+<p align="center">
+  <img src="assets/bitlimit_qwen4_35b_poster.gif" alt="Qwen4-35B-A3B-BitLimit 2.9 bpw Benchmarks & Live Demos" width="100%">
+</p>
+
 ## 2-Step Quickstart
 
 > **Prerequisites**: Linux + NVIDIA GPU (SM80+ Ampere / Ada / Hopper / Blackwell) + Python `3.11–3.13`.  
@@ -140,11 +144,11 @@ Measured end-to-end via OpenAI streaming SSE (`/v1/completions`) on a **single R
 
 Evaluated end-to-end via `vllm serve` (`bfloat16` KV cache, `256K` context, `reasoning_effort=high`, `temperature=1.0`, `top_p=0.95`, `top_k=20`):
 
-| Model | Effective Precision | MMMU-Pro (`1,730`) | GDPval-AA (`220`) | WorkBuddy (`260`) | DeepSWE v1.1 (`113`) | OSWorld-V2.1 (`78`) |
-|---|---:|---:|---:|---:|---:|---:|
-| `Qwen/Qwen4-35B-A3B-FP8` | 8.42 bpw | 74.97% | 72.73% | 60.06% | 47.79% | 30.28% |
-| `nvidia/Qwen4-35B-A3B-NVFP4` | 5.10 bpw | 75.14% | — | 61.97% | 46.90% | — |
-| **`bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw`** | **2.9 bpw** | **74.22%** | **71.82%** | **59.51%** | **46.90%** | **34.89%** |
+| Model | Effective Precision | MMMU-Pro (`1,730`) | GDPval-AA (`220`) | WorkBuddy (`260`) | DeepSWE v1.1 (`113`) |
+|---|---:|---:|---:|---:|---:|
+| `Qwen/Qwen4-35B-A3B-FP8` | 8.42 bpw | 74.97% | 82.79% | 60.06% | 47.79% |
+| `nvidia/Qwen4-35B-A3B-NVFP4` | 5.10 bpw | 75.14% | 79.31% | 61.97% | 46.90% |
+| **`bit-limit/Qwen4-35B-A3B-BitLimit-2.9bpw`** | **2.9 bpw** | **74.22%** | **82.47%** | **59.51%** | **46.90%** |
 
 ---
 
