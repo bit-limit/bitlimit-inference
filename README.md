@@ -90,11 +90,6 @@ BITLIMIT_PLE_DIR=/path/to/Qwen4-35B-A3B bitlimit-serve bit-limit/Qwen4-35B-A3B-B
 
 ## Benchmarks (`Qwen4-35B-A3B-BitLimit-2.9bpw`)
 
-<p align="center">
-  <img src="assets/qwen4_35b_pareto_spacegrotesk.png" width="49%" alt="Quantization Frontier">
-  <img src="assets/qwen4_35b_benchmarks_spacegrotesk.png" width="49%" alt="Benchmark Comparison">
-</p>
-
 All benchmarks are evaluated end-to-end via `vllm serve` (`bfloat16` KV cache, `256K` context, `reasoning_effort=high`, temperature `1.0`, `top_p=0.95`, `top_k=20`).
 
 | Model | Effective Precision | MMMU-Pro (`1,730`) | GDPval-AA (`220`) | WorkBuddy (`260`) | DeepSWE v1.1 (`113`) | OSWorld-V2.1 (`78`) |
